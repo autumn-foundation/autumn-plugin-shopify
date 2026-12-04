@@ -322,15 +322,14 @@ pub fn retry_loop_model(replies: &Vec<u8>, idempotent: bool, rule: &RetryRule) -
         decreases rule.max_attempts - attempt,
     {
         let code = replies[(attempt - 1) as usize];
-        let outcome = outcome_of(code);
-        let step = decide(outcome, attempt, idempotent, None, rule);
+        let step = decide(outcome_of(code), attempt, idempotent, None, rule);
         if code == 2 || code == 4 {
             ran = ran + 1;
         }
         match step {
             Step::Retry(_) => {},
             _ => {
-                let unknown = outcome_unknown(outcome, idempotent);
+                let unknown = outcome_unknown(outcome_of(code), idempotent);
                 return (attempt, ran, unknown);
             },
         }
