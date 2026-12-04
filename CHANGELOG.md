@@ -5,6 +5,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The Admin client retries under a verified policy (`policy::decide`,
+  proved in `verus/policy.rs`). A throttle retries after its wait. A
+  connect error retries with backoff. A 5xx or a lost reply retries a
+  query, but never a plain mutation.
+- `ShopifyClient::graphql_idempotent` for a mutation with an
+  `@idempotent` key, or one with no extra effect on a second run. An
+  `IDEMPOTENCY_CONCURRENT_REQUEST` error waits and retries.
+- `Error::OutcomeUnknown`: a mutation got a 5xx or lost its reply.
+- `RetryPolicy::initial_backoff` and `RetryPolicy::with_initial_backoff`.
+
+### Changed
+
+- **Breaking:** `Error::Throttled` holds `retry_after`. A throttle wait
+  longer than `RetryPolicy::max_wait` now stops the call. Before, the
+  client cut the wait to `max_wait` and sent the call early.
+- A mutation that gets a 5xx gives `Error::OutcomeUnknown`, not
+  `Error::ShopifyApi`.
+- `Error::ShopifyApi` shows the status only in `Display`. The body stays
+  in the field.
+- `max_throttle_retries` also counts retries after connect errors, and
+  after a 5xx or a lost reply on a query.
+
 ## [0.4.0] - 2026-11-20
 
 ### Changed

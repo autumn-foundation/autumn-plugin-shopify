@@ -48,6 +48,7 @@ pub mod error;
 pub mod health;
 pub mod oauth;
 pub mod plugin;
+pub mod policy;
 pub mod tokens;
 pub mod types;
 pub mod verify;

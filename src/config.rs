@@ -80,7 +80,9 @@ pub struct ShopifyConfig {
     pub app_url: Option<String>,
     /// The local path the browser goes to after an install.
     pub after_install_path: String,
-    /// How many times a throttled Admin API call retries.
+    /// How many times an Admin API call retries. A throttle and a connect
+    /// error always retry. A 5xx or a lost reply retries only for a query or
+    /// an idempotent mutation.
     pub max_throttle_retries: u32,
     api_secret: Option<String>,
     previous_api_secret: Option<String>,

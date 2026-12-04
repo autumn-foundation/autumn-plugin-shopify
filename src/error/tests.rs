@@ -19,7 +19,19 @@ fn every_kind_maps_to_the_documented_status() {
             502,
         ),
         (Error::GraphQl(vec!["x".into()]), 502),
-        (Error::Throttled { retries: 3 }, 503),
+        (
+            Error::Throttled {
+                retries: 3,
+                retry_after: std::time::Duration::from_secs(1),
+            },
+            503,
+        ),
+        (
+            Error::OutcomeUnknown {
+                operation: "Create".into(),
+            },
+            502,
+        ),
         (Error::UnexpectedResponse("x".into()), 502),
         (Error::InProgress("w".into()), 409),
         (Error::StateMismatch, 403),
@@ -63,4 +75,13 @@ fn messages_name_the_problem() {
         .to_string(),
         "shopify scopes not granted: read_a,write_b"
     );
+}
+
+#[test]
+fn api_error_display_has_no_body() {
+    let err = Error::ShopifyApi {
+        status: 400,
+        body: "echoed <input>".into(),
+    };
+    assert_eq!(err.to_string(), "shopify api error: status 400");
 }

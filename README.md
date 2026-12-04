@@ -4,7 +4,7 @@ Build Shopify apps on [Autumn](https://autumn-web.app). The plugin adds:
 
 - **Signed webhooks**, routed by topic, with a duplicate guard.
 - **OAuth install** with expiring offline tokens and automatic refresh.
-- **An Admin GraphQL client** that retries throttled calls.
+- **An Admin GraphQL client** with verified retry rules: a mutation never runs two times by accident.
 
 ## Quickstart
 
@@ -92,7 +92,7 @@ OAuth routes answer 404 when `app_url` is not set.
 | `scopes` | `SHOPIFY_SCOPES` (comma-separated) | `[]` | Scopes OAuth asks for. OAuth needs at least one. |
 | `app_url` | `SHOPIFY_APP_URL` | none | Public base URL. Setting it turns OAuth on. |
 | `after_install_path` | `SHOPIFY_AFTER_INSTALL_PATH` | `/` | Local path after an install. Gets `shop=`. |
-| `max_throttle_retries` | `SHOPIFY_MAX_THROTTLE_RETRIES` | `3` | Retries for a throttled Admin API call (0–10). |
+| `max_throttle_retries` | `SHOPIFY_MAX_THROTTLE_RETRIES` | `3` | Retries for an Admin API call (0–10). See [Retries](#retries). |
 
 Precedence: `ShopifyPlugin::configure` > environment > `autumn.toml` >
 defaults. The plugin reads only `autumn.toml`. It does not apply Autumn
@@ -146,10 +146,45 @@ async fn order_count(shopify: Shopify) -> AutumnResult<String> {
 creates a webhook subscription. Compliance topics are not in the GraphQL
 topic list: declare them in `shopify.app.toml`.
 
-The client retries only throttled calls (`THROTTLED` or HTTP 429). Shopify
-does not run a throttled call, so a retry is safe. A retry of another
-failure can run a mutation two times, so the client does not do it. The
-client does not follow redirects.
+### Retries
+
+The client retries a call only when a second send cannot run a mutation
+two times:
+
+| Outcome | Query | Mutation | Idempotent mutation |
+|---|---|---|---|
+| `THROTTLED` or HTTP 429 | Retry after the wait | Retry after the wait | Retry after the wait |
+| Connect error (nothing sent) | Retry with backoff | Retry with backoff | Retry with backoff |
+| 5xx or lost reply | Retry with backoff | Stop: `OutcomeUnknown` | Retry with backoff |
+| `IDEMPOTENCY_CONCURRENT_REQUEST` | n/a | Retry after 1 s | Retry after 1 s |
+| Other errors | Stop | Stop | Stop |
+
+The client reads the document: it starts with `{` or `query` for a query.
+All other documents count as mutations. `graphql_idempotent` sends a
+mutation that is safe to send two times, for example one with an
+`@idempotent` key:
+
+```rust,no_run
+# use autumn_plugin_shopify::{Error, ShopifyClient};
+# async fn refund(client: &ShopifyClient, input: serde_json::Value) -> Result<(), Error> {
+// One refund, one key. A retry gives back the first result.
+let doc = r#"mutation Refund($input: RefundInput!) {
+  refundCreate(input: $input) @idempotent(key: "order-1001-refund-1") {
+    refund { id }
+    userErrors { field message }
+  }
+}"#;
+let data = client.graphql_idempotent(doc, serde_json::json!({ "input": input })).await?;
+# let _ = data;
+# Ok(())
+# }
+```
+
+A wait longer than 10 s stops the call with `Throttled`, which holds the
+wait, so a job can run the work later. `OutcomeUnknown` means that Shopify
+can have run the mutation: check for the result before you send it again.
+`verus/policy.rs` proves these rules, and CI runs Verus. The client does
+not follow redirects.
 
 ## Errors
 
@@ -165,7 +200,7 @@ gives 500.
 | `OAuthDisabled` | 404 |
 | `InProgress` | 409 |
 | `PayloadTooLarge` | 413 |
-| `Http`, `ShopifyApi`, `GraphQl`, `UnexpectedResponse` | 502 |
+| `Http`, `ShopifyApi`, `GraphQl`, `OutcomeUnknown`, `UnexpectedResponse` | 502 |
 | `Throttled`, `MissingRuntime` | 503 |
 | `Config`, `Store` | 500 |
 

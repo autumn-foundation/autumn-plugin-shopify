@@ -28,7 +28,8 @@ pass before a push. `Cargo.lock` is committed.
 | `config` | `ShopifyConfig`: `[shopify]` + `SHOPIFY_*` env | `types`, `verify`, `toml` |
 | `tokens` | `ShopToken`, `TokenStore`, `InMemoryTokenStore` | `types` |
 | `delivery` | `DeliveryStore`, `InMemoryDeliveryStore` | `tokens::StoreFuture` |
-| `client` | `ShopifyClient`, `RetryPolicy`, throttle waits | `reqwest`, `types` |
+| `policy` | Verified core: retry decision, backoff, unknown outcome. Pure. `verus/policy.rs` proves it | none |
+| `client` | `ShopifyClient`, `RetryPolicy`, throttle waits, the retry loop | `reqwest`, `types`, `policy` |
 | `webhooks` | Route, `VerifiedWebhook`, `WebhookRegistry`, `process` | `verify`, `plugin` |
 | `oauth` | Install and callback routes, code exchange, refresh | `verify`, `tokens`, `plugin` |
 | `health` | `ShopifyHealth` | `client`, `autumn_web::actuator` |
@@ -58,7 +59,11 @@ name the claim by its time.
 - Build every outbound shop URL from a `ShopDomain`, never from raw input.
 - HMAC checks run on raw bytes, before any parsing, and compare in
   constant time.
-- Retry only throttled Admin API calls. A mutation must not run twice.
+- Retries follow `policy::decide`. A plain mutation never goes out again
+  after a 5xx or a lost reply: return `OutcomeUnknown`. Only
+  `graphql_idempotent` marks a mutation safe to resend.
+- A change to `src/policy.rs` needs the same change in `verus/policy.rs`.
+  The test `verus_bodies_match` compares the two. CI runs Verus.
 - Time and randomness come from `AppState::clock()` and
   `AppState::entropy()`. Tests use `FixedClock` and `SeededEntropy`.
 - `Plugin::build` has no side effects. IO happens in the `on_startup` hook:

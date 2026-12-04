@@ -33,6 +33,8 @@ pub enum ErrorKind {
     GraphQl,
     /// Shopify throttled the call and the retries ran out.
     Throttled,
+    /// A mutation got a 5xx or lost its reply. Shopify can have run it.
+    OutcomeUnknown,
     /// Shopify answered 200, but the body has the wrong shape.
     UnexpectedResponse,
     /// Another delivery of this webhook id still runs.
@@ -84,8 +86,9 @@ pub enum Error {
     #[error("shopify http error: {0}")]
     Http(#[from] reqwest::Error),
 
-    /// Shopify answered with a non-success status.
-    #[error("shopify api error: status {status}: {body}")]
+    /// Shopify answered with a non-success status. `Display` shows the
+    /// status only: the body can echo input.
+    #[error("shopify api error: status {status}")]
     ShopifyApi {
         /// The HTTP status from Shopify.
         status: u16,
@@ -97,11 +100,25 @@ pub enum Error {
     #[error("shopify graphql error: {}", .0.join("; "))]
     GraphQl(Vec<String>),
 
-    /// Shopify throttled the call and the retries ran out.
-    #[error("shopify throttled the request after {retries} retries")]
+    /// Shopify throttled the call, and the retries ran out or the wait is
+    /// longer than the retry cap. Shopify did not run the request. Send it
+    /// again after `retry_after`.
+    #[error("shopify throttled the request after {retries} retries (retry after {retry_after:?})")]
     Throttled {
         /// The number of retries done.
         retries: u32,
+        /// The wait that Shopify asks for.
+        retry_after: std::time::Duration,
+    },
+
+    /// A mutation got a 5xx or lost its reply. Shopify can have run it.
+    /// The client does not send it again. Check for the result before you
+    /// send it again, or use an `@idempotent` key with
+    /// [`ShopifyClient::graphql_idempotent`](crate::client::ShopifyClient::graphql_idempotent).
+    #[error("shopify mutation {operation}: outcome unknown (the request can have run)")]
+    OutcomeUnknown {
+        /// The operation name from the document, or `anonymous`.
+        operation: String,
     },
 
     /// Shopify answered 200, but the body has the wrong shape.
@@ -158,6 +175,7 @@ impl Error {
             Self::ShopifyApi { .. } => ErrorKind::ShopifyApi,
             Self::GraphQl(_) => ErrorKind::GraphQl,
             Self::Throttled { .. } => ErrorKind::Throttled,
+            Self::OutcomeUnknown { .. } => ErrorKind::OutcomeUnknown,
             Self::UnexpectedResponse(_) => ErrorKind::UnexpectedResponse,
             Self::InProgress(_) => ErrorKind::InProgress,
             Self::StateMismatch => ErrorKind::StateMismatch,
@@ -185,6 +203,7 @@ impl Error {
             ErrorKind::Http
             | ErrorKind::ShopifyApi
             | ErrorKind::GraphQl
+            | ErrorKind::OutcomeUnknown
             | ErrorKind::UnexpectedResponse => StatusCode::BAD_GATEWAY,
             ErrorKind::Throttled | ErrorKind::MissingRuntime => StatusCode::SERVICE_UNAVAILABLE,
             ErrorKind::Config | ErrorKind::Store => StatusCode::INTERNAL_SERVER_ERROR,
