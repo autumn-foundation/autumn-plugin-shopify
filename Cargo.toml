@@ -11,6 +11,10 @@ keywords = ["autumn", "shopify", "webhooks", "oauth", "plugin"]
 categories = ["web-programming", "api-bindings"]
 exclude = [".github/", "docs/", "CLAUDE.md", "clippy.toml", "proptest-regressions/"]
 
+[workspace]
+# The xtask crate is the task runner. It is not published.
+members = [".", "xtask"]
+
 [dependencies]
 # No default features: the host app selects the Autumn features.
 autumn-web = { version = "0.11", default-features = false }
